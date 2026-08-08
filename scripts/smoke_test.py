@@ -115,6 +115,20 @@ def run_fake_loop() -> None:
     assert kinds == ["HumanMessage", "AIMessage", "ToolMessage", "AIMessage"], kinds
     assert calls == {"before": 2, "after": 2, "tool": 1}, calls
 
+    # MLflow autolog was enabled by the example imports above (via _shared).
+    # Verify the invoke produced a trace with model + tool spans.
+    import os
+
+    if os.getenv("MLFLOW_TRACING", "1") != "0":
+        import mlflow
+
+        mlflow.flush_trace_async_logging(terminate=False)
+        traces = mlflow.search_traces(return_type="list", max_results=1)
+        assert traces, "autolog enabled but no trace recorded"
+        span_types = {s.span_type for s in traces[0].data.spans}
+        assert "CHAT_MODEL" in span_types and "TOOL" in span_types, span_types
+        print(f"      (trace {traces[0].info.trace_id}: {len(traces[0].data.spans)} spans)")
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

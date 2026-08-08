@@ -24,6 +24,7 @@ Docs: https://docs.langchain.com/oss/python/langchain/models
 """
 
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 from langchain_anthropic import ChatAnthropic
@@ -32,6 +33,39 @@ from langchain_anthropic import ChatAnthropic
 load_dotenv()
 
 DEFAULT_MODEL = os.getenv("CREATE_AGENT_MODEL", "claude-opus-5")
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def setup_tracing() -> None:
+    """Enable local MLflow tracing for every agent run (opt out: MLFLOW_TRACING=0).
+
+    mlflow.langchain.autolog() instruments ALL LangChain/LangGraph execution —
+    every create_agent invoke/stream becomes a trace with one span per graph
+    node, model call, and tool call (inputs, outputs, latency, token usage).
+
+    Traces land in sqlite at <repo>/mlflow.db (MLflow 3.x deprecated the
+    ./mlruns file store). View them:
+
+        uv run mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5000
+        # → http://localhost:5000 → Experiments → create-agent-template → Traces
+
+    Docs: https://mlflow.org/docs/latest/llms/tracing/
+    """
+    if os.getenv("MLFLOW_TRACING", "1") == "0":
+        return
+    import mlflow
+
+    # Absolute URI so examples trace to the same DB regardless of cwd.
+    # MLFLOW_TRACKING_URI in .env overrides (e.g. a real MLflow server).
+    uri = os.getenv("MLFLOW_TRACKING_URI", f"sqlite:///{REPO_ROOT / 'mlflow.db'}")
+    mlflow.set_tracking_uri(uri)
+    mlflow.set_experiment("create-agent-template")
+    mlflow.langchain.autolog()
+
+
+# Enabled on import: every example gets traced with zero per-file code.
+setup_tracing()
 
 
 def make_model(**kwargs) -> ChatAnthropic:

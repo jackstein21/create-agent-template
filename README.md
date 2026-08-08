@@ -57,6 +57,23 @@ providers.
 - [docs/middleware_reference.md](docs/middleware_reference.md) — hook lifecycle + full built-in catalog with params
 - [docs/provider_interchange.md](docs/provider_interchange.md) — what changes when you swap ChatAnthropic for another provider
 
+## Tracing (MLflow, local)
+
+Every example and the template call `mlflow.langchain.autolog()` on startup
+(see `setup_tracing()` in [examples/_shared.py](examples/_shared.py)), so every
+`invoke`/`stream` is traced — one span per graph node, model call, and tool
+call, with inputs, outputs, latency, and token usage. Traces are stored locally
+in `mlflow.db` (SQLite) at the repo root. Browse them:
+
+```bash
+uv run mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5000
+```
+
+→ <http://localhost:5000> → experiment **create-agent-template** → **Traces** tab.
+
+Disable with `MLFLOW_TRACING=0`; point at a real MLflow server with
+`MLFLOW_TRACKING_URI`.
+
 ## Verify the whole template
 
 ```bash

@@ -51,6 +51,24 @@ from pydantic import BaseModel, Field
 load_dotenv()
 
 # ============================================================================
+# Observability — local MLflow tracing (not a create_agent kwarg, but you
+# almost always want it). autolog() instruments every invoke/stream: one span
+# per graph node, model call, and tool call. View with:
+#   uv run mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5000
+# ============================================================================
+import os
+
+if os.getenv("MLFLOW_TRACING", "1") != "0":
+    from pathlib import Path
+
+    import mlflow
+
+    _db = Path(__file__).resolve().parent.parent / "mlflow.db"
+    mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI", f"sqlite:///{_db}"))
+    mlflow.set_experiment("create-agent-template")
+    mlflow.langchain.autolog()
+
+# ============================================================================
 # model — REQUIRED. str "provider:model" or a chat-model instance.
 # ============================================================================
 # String form (most portable — swaps providers with one edit):
