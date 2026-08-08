@@ -5,4 +5,7 @@ __pycache__/
 .DS_Store
 mlflow.db
 mlruns/
-.claude/
+# Local Claude Code state is private, but .claude/skills holds the committed
+# symlinks into .agents/skills — without them a fresh clone loads no skills.
+.claude/*
+!.claude/skills/

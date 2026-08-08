@@ -57,6 +57,34 @@ providers.
 - [docs/middleware_reference.md](docs/middleware_reference.md) — hook lifecycle + full built-in catalog with params
 - [docs/provider_interchange.md](docs/provider_interchange.md) — what changes when you swap ChatAnthropic for another provider
 
+## Agent skills (vendored)
+
+This repo ships the official
+[langchain-ai/langchain-skills](https://github.com/langchain-ai/langchain-skills)
+skill set — 22 skills covering LangChain, LangGraph, and Deep Agents — so a
+coding agent working in this repo has the framework's own reference material
+loaded, not just its training data. They were installed with
+`npx skills add langchain-ai/langchain-skills --skill '*' --yes`.
+
+| Path | What it is | In git |
+|---|---|---|
+| `.agents/skills/<skill>/` | the real files (agent-agnostic location) | yes |
+| `.claude/skills/<skill>` | symlink → `../../.agents/skills/<skill>` | yes (rest of `.claude/` is ignored) |
+| `skills-lock.json` | source + hash recorded by `npx skills` | yes |
+
+Both trees are committed, so `git clone` alone gives you working skills — no
+`npx` step. To keep them current:
+
+```bash
+scripts/sync_skills.sh check     # diff vendored tree vs upstream main (no writes)
+scripts/sync_skills.sh update    # pull latest upstream, then relink
+scripts/sync_skills.sh restore   # rebuild .agents/skills from skills-lock.json
+scripts/sync_skills.sh link      # repair the .claude/skills symlinks
+```
+
+`npx skills` only ever writes `.agents/skills`, which is why every mutating
+subcommand re-runs the symlink step.
+
 ## Tracing (MLflow, local)
 
 Every example and the template call `mlflow.langchain.autolog()` on startup

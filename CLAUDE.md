@@ -14,6 +14,7 @@ uv run examples/01_basic_agent.py       # run one example (needs ANTHROPIC_API_K
 uv run scripts/smoke_test.py            # full structural check — NO API key needed
 uv run scripts/run_all_examples.py [N]  # run all examples live, optionally starting at number N
 uv run mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5000   # browse traces
+scripts/sync_skills.sh check            # vendored agent skills vs upstream (also: update|restore|link)
 ```
 
 There is no linter or test framework configured; `scripts/smoke_test.py` is the test suite. Run it after any change to examples/, template/, or a dependency bump. It imports every example, compiles `template/agent.py`'s graph, and runs a full agent loop with a scripted fake model (asserting middleware fire counts, transcript shape, and that an MLflow trace with CHAT_MODEL + TOOL spans was recorded) — all with a dummy API key.
@@ -24,6 +25,7 @@ There is no linter or test framework configured; `scripts/smoke_test.py` is the 
 - `examples/NN_*.py` — one `create_agent` capability each, numbered in learning order. Each defines tools/middleware at module level (so the smoke test can import and construct them) and does live invocation only inside `main()`.
 - `template/agent.py` — standalone (does NOT import `_shared`); builds one agent using all 15 kwargs at module level. The smoke test compiles it, so it must stay constructible.
 - `docs/` — `create_agent_reference.md` (kwarg table), `middleware_reference.md` (built-in catalog), `provider_interchange.md` (what breaks when swapping ChatAnthropic for another provider). README's kwarg→example table links everything.
+- `.agents/skills/` — the 22 official [langchain-ai/langchain-skills](https://github.com/langchain-ai/langchain-skills) skills, vendored (real files, committed). `.claude/skills/<name>` are committed symlinks into it; the rest of `.claude/` is gitignored. **Do not hand-edit these** — they are upstream copies, and `scripts/sync_skills.sh check` asserts they stay byte-identical to `main`. Repo-specific guidance belongs in this file or `docs/`, not in a skill. When a skill and this repo's examples disagree about the installed package, the examples win (they are verified against it).
 
 ## Keeping in sync with the package
 
