@@ -82,11 +82,11 @@ def main() -> None:
         print(f"PENDING APPROVAL: {req['name']}({req['args']})")
 
     # --- Resume with a decision ---------------------------------------------
-    # One decision per pending action. Other decision shapes:
+    # One decision per pending action, under a "decisions" key. Other decision shapes:
     #   {"type": "reject", "message": "Don't email Bob."}
     #   {"type": "edit", "edited_action": {"name": "send_email", "args": {...}}}
     result = agent.invoke(
-        Command(resume=[{"type": "approve"}]),
+        Command(resume={"decisions": [{"type": "approve"}]}),
         config,  # SAME thread_id — that's how it finds the paused run
     )
     print(result["messages"][-1].content)
