@@ -16,12 +16,18 @@ WHEN TO USE WHICH HOOK:
                          dynamic model selection, response rewriting
     wrap_tool_call     : intercept tool exec — auth checks, caching, tracing
 
+    Manual tracing      : mlflow.start_span / update_current_trace inside a
+                         hook, and WHY you usually don't need them (autolog
+                         already traces every hook — see section 6 below)
+
 Docs: https://docs.langchain.com/oss/python/langchain/middleware
 """
 
+import os
 import time
 from typing import Any, Callable
 
+import mlflow
 from langchain.agents import create_agent
 from langchain.agents.middleware import (
     AgentMiddleware,
@@ -39,6 +45,10 @@ from langchain.messages import ToolMessage
 from langgraph.runtime import Runtime
 
 from _shared import make_model, require_api_key
+
+# Matches _shared.setup_tracing()'s opt-out so this section is inert (and the
+# example still runs cleanly) when MLFLOW_TRACING=0.
+_TRACING_ENABLED = os.getenv("MLFLOW_TRACING", "1") != "0"
 
 
 def get_secret_number() -> int:
@@ -111,6 +121,55 @@ class BudgetAwareMiddleware(AgentMiddleware):
         return handler(request)
 
 
+# --- 6. Manual spans & trace tags from inside a hook -------------------------
+# FINDING (measured against mlflow 3.15.1, no API key needed): autolog
+# already traces every middleware hook with ZERO manual instrumentation —
+# `MessageCountGuardrail.before_model [CHAIN]` shows up in the span tree on
+# its own. So the reason to reach for `mlflow.start_span` is NOT "so my
+# middleware is visible in the trace" — it already is. The reason is to add
+# DETAIL *inside* a hook: what it examined and why it decided what it did —
+# information autolog has no way to see, because from the outside a hook is
+# just a state-in/state-out function call.
+class MessageCountGuardrail(AgentMiddleware):
+    """Before every model call: record what was inspected, and why."""
+
+    def before_model(self, state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
+        if not _TRACING_ENABLED:
+            return None  # keep this hook inert when tracing is off
+
+        message_count = len(state["messages"])
+
+        # span_type="GUARDRAIL" because this hook validates/blocks rather
+        # than doing generic work ("TASK") or running a sub-pipeline
+        # ("CHAIN"). mlflow.entities.SpanType has ~15 values — pick the one
+        # that names what the code is actually doing; it shows up verbatim
+        # in the trace UI and in later `search_traces()` filtering.
+        with mlflow.start_span(name="check_message_count", span_type="GUARDRAIL") as span:
+            span.set_attribute("message_count", message_count)
+            span.set_attribute("would_warn", message_count > 20)
+
+        # Tags set here land on the ENCLOSING agent trace — the one autolog
+        # already started for this invoke() — not on a separate trace of
+        # their own. Handy for filtering `search_traces()` by what a
+        # guardrail saw, without threading a return value through state.
+        mlflow.update_current_trace(tags={"guardrail_checked": "message_count"})
+        return None
+
+    # A helper called FROM A TOOL (not a middleware hook) is a different
+    # context — decorate it directly and it nests under that tool's span
+    # automatically, no request/response wiring needed:
+    #     @mlflow.trace(span_type="TASK")
+    #     def enrich_city(city: str) -> str: ...
+
+
+# You probably don't need any of this. Autolog already gives you a span per
+# model call, per tool call, and per middleware hook, with inputs/outputs/
+# latency captured for free. Reach for a manual span only when the VALUE is
+# in reasoning a span can't see on its own (e.g. "the guardrail almost
+# warned here, and this is the number it compared against") — not as a
+# substitute for hook visibility you already have.
+
+
 def main() -> None:
     require_api_key()
 
@@ -124,6 +183,7 @@ def main() -> None:
             time_model_call,      # wrap_* nest outermost-first
             audit_tool_calls,
             BudgetAwareMiddleware(),
+            MessageCountGuardrail(),
         ],
     )
 

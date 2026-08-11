@@ -56,6 +56,93 @@ every hook (`abefore_model`, …).
 `.model`, `.tools`, `.state`, `.runtime` — and `.override(**changes)` to swap
 any of them for this one call.
 
+## Composition & ordering
+
+The one-liner above ("`wrap_*` nest m1(m2(m3(handler)))") generalizes beyond
+any single hook type: **for any two middleware that wrap the same hook, the
+last one in the list is the innermost — closest to the thing being
+wrapped — and therefore sees it first.** Reading the list top-to-bottom is
+the *opposite* of `wrap_*` execution order. This is easy to get backwards
+because `before_*`/`after_*` hooks (which most examples demonstrate first)
+run in the more intuitive list order for `before_*`.
+
+This bites hardest with two `wrap_tool_call` middleware that can both catch
+an exception — `ToolRetryMiddleware` and `ToolErrorMiddleware` are the
+built-in pair most likely to be combined:
+
+```python
+# ❌ Looks right, silently disables retries. Tool runs ONCE.
+# ToolRetryMiddleware is outer; ToolErrorMiddleware is inner and catches the
+# exception on the first attempt, returning a ToolMessage before the retry
+# middleware ever observes a failure.
+middleware=[ToolRetryMiddleware(max_retries=2), ToolErrorMiddleware(on_error=fn)]
+
+# ✅ Retries 3x (max_retries=2 means 3 attempts, not 2), then the error
+# handler would see the final failure (in practice ToolRetryMiddleware's
+# default on_failure="continue" already returns its own ToolMessage on
+# exhaustion without raising, so this is what the model sees either way —
+# but retries actually happened).
+middleware=[ToolErrorMiddleware(on_error=fn), ToolRetryMiddleware(max_retries=2)]
+```
+
+The wrong ordering fails **silently and successfully**: no exception, no
+warning, a plausible-looking error message, and zero retries. Measured
+against langchain 1.3.14 with a scripted fake model (see
+`examples/07_builtin_middleware.py::demonstrate_ordering_trap`):
+`[retry, error]` → tool invoked 1×; `[error, retry]` → tool invoked 3×.
+
+The rule is general, not specific to these two middleware — it applies to
+any pair sharing a `wrap_model_call` or `wrap_tool_call` hook (e.g. a custom
+auth-check middleware placed around a caching middleware). When composing
+middleware that both intercept the same call, decide which one should see
+the *raw* failure/request and put it **last**.
+
+## Tracing inside a hook
+
+`mlflow.langchain.autolog()` (enabled by `examples/_shared.py::setup_tracing()`)
+already traces every middleware hook with zero manual instrumentation — a
+`before_model` hook named `check_message_count` shows up as
+`MessageCountGuardrail.before_model [CHAIN]` in the span tree on its own,
+with inputs/outputs/latency captured for free. **The reason to add a manual
+span is not to make a hook visible — it already is.** It's to add *detail
+inside* a hook: what the code examined and why it decided what it did,
+which autolog can't see because from the outside a hook is just a
+state-in/state-out function call.
+
+Two calls cover most of it, both usable directly inside a hook body:
+
+```python
+with mlflow.start_span(name="check_message_count", span_type="GUARDRAIL") as span:
+    span.set_attribute("message_count", len(state["messages"]))
+
+mlflow.update_current_trace(tags={"guardrail_checked": "message_count"})
+```
+
+Measured (mlflow 3.15.1, no API key needed — see
+`examples/08_custom_middleware.py::MessageCountGuardrail`):
+
+- `mlflow.start_span(...)` called inside a hook **nests into the same trace**
+  autolog already started for the `invoke()` — it does not start a second,
+  separate trace. One `create_agent().invoke()` call still produces exactly
+  one trace.
+- `mlflow.update_current_trace(tags=...)` called from inside a hook tags
+  that same enclosing trace.
+- A helper function called *from a tool* (not from a middleware hook) is a
+  different context — decorate it directly with `@mlflow.trace(span_type=...)`
+  and it nests under that tool's span with no request/response wiring needed.
+
+`SpanType` (`mlflow.entities.SpanType`) has about 15 values (`GUARDRAIL`,
+`TASK`, `RETRIEVER`, `TOOL`, `CHAIN`, …) — pick the one that names what the
+hook is actually doing; it shows up as-is in the trace UI and in later
+`search_traces()` filtering. `GUARDRAIL` fits validating/blocking hooks,
+`TASK` is the generic fallback for everything else.
+
+**You probably don't need this.** Reach for a manual span when the value is
+in reasoning autolog can't see on its own — not as a substitute for hook
+visibility you already get for free. Querying traces (`search_traces`) and
+session mapping are covered in full in
+[docs/mlflow_tracing_reference.md](mlflow_tracing_reference.md).
+
 ## Built-in catalog (langchain 1.3.14)
 
 | Middleware | Job | Key params (defaults) |

@@ -5,6 +5,16 @@ set to a sensible value, with a comment saying what it does, what types it
 accepts, and where the deep-dive example lives. Copy this file into a project
 and delete what you don't need.
 
+Second job: this file doubles as MLflow "models-from-code" — the only route
+for logging a langchain 1.x agent (see examples/14_model_logging.py). The
+`mlflow.models.set_model(agent)` call near the bottom is what makes that work;
+it is a no-op during normal import/execution (verified: importing this module
+and calling agent.invoke() outside of an mlflow.langchain.log_model() context
+behaves exactly as before — set_model just registers the object for MLflow to
+pick up *if* it's logging). langchain 1.x's log_model rejects a live agent
+object outright (`lc_model=agent` raises "LangChain v1 onward only supports
+models-from-code") — pointing log_model at this file's path is the only way.
+
 Authoritative signature (langchain 1.3.x, verified by introspection):
 
     create_agent(
@@ -75,7 +85,7 @@ if os.getenv("MLFLOW_TRACING", "1") != "0":
 #   model = "anthropic:claude-opus-5"
 # Instance form (use when you need provider-specific kwargs):
 model = ChatAnthropic(
-    model="claude-opus-5",
+    model="claude-hikau-4-5",
     max_tokens=4096,
     # Provider-specific knobs live HERE, not on create_agent — e.g. for
     # Anthropic: thinking={...}, betas=[...]; for OpenAI: reasoning_effort=...
@@ -207,8 +217,14 @@ agent = create_agent(
     # name: identifies this graph when embedded as a subgraph node in a larger
     # LangGraph — the multi-agent building block.
     name="kitchen-sink-agent",
-    # cache: a langgraph BaseCache for node-level execution caching (e.g.
-    # InMemoryCache with cache_policy). Rarely needed; None is the norm.
+    # cache: accepted and type-checked, but INERT at langgraph 1.2.10 —
+    # create_agent plumbs it into the compiled graph without attaching a
+    # CachePolicy to any node (agent.nodes["model"].cache_policy is None), so
+    # nothing is ever read from or written to it. Verified: two identical
+    # invokes leave an InMemoryCache with 0 entries. For LLM-response caching
+    # (what most people actually want here), use the langchain-core global
+    # instead: `set_llm_cache(InMemoryCache())`. See
+    # docs/create_agent_reference.md#cache.
     cache=None,
     # transformers: advanced streaming customization — scope-aware
     # StreamTransformer factories appended after the agent defaults and any
@@ -216,6 +232,24 @@ agent = create_agent(
     # the stream protocol itself.
     transformers=None,
 )
+
+# ============================================================================
+# MLflow "models-from-code" hook. This is what makes this file loggable as an
+# MLflow model — langchain 1.x's mlflow.langchain.log_model() rejects a live
+# agent object outright ("LangChain v1 onward only supports models-from-code
+# ... the 'lc_model' argument value must be a path containing the LangChain
+# model code"); pointing log_model(lc_model=<path to this file>, ...) at this
+# path is the only route. See examples/14_model_logging.py for the full
+# log -> register -> load -> invoke round trip.
+#
+# Unguarded and deliberately module-scope: outside a log_model() context this
+# call is inert (verified) — importing this file and invoking `agent` behaves
+# exactly as it would without this line. That's also what keeps this file
+# both the "everything at once" kitchen-sink reference AND the deployable
+# artifact, without duplicating agent-construction code anywhere.
+import mlflow
+
+mlflow.models.set_model(agent)
 
 
 if __name__ == "__main__":

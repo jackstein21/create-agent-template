@@ -6,7 +6,10 @@ COVERS:
         2. @tool-decorated functions (custom name/description/schema control)
         3. ToolRuntime injection — tools that read agent state / runtime context
            WITHOUT the model seeing (or controlling) that argument
-    Tool error handling — raising ToolException vs returning error strings.
+    Tool error handling — a raising tool propagates by default (no
+        ToolMessage); returning an error string is the way to steer the
+        model instead. See 07_builtin_middleware.py for the middleware
+        that turns exceptions into ToolMessages.
 
 Docs: https://docs.langchain.com/oss/python/langchain/tools
 """
@@ -51,11 +54,20 @@ def summarize_conversation_length(runtime: ToolRuntime) -> str:
 
 
 # --- Error handling ---------------------------------------------------------
-# Default behavior: if a tool RAISES, the exception text is returned to the
-# model as a ToolMessage with status="error", and the model can retry or
-# adapt. Return a plain string describing the failure when you want to steer
-# the model's recovery; raise for genuinely exceptional cases. For automatic
-# retries with backoff, see ToolRetryMiddleware in 08_builtin_middleware.py.
+# Return a plain string describing the failure when you want to steer the
+# model's recovery yourself; raise only for genuinely exceptional cases.
+#
+# What happens if a tool RAISES, with NO error-handling middleware installed
+# (measured against langchain 1.3.14, no ToolErrorMiddleware/ToolRetryMiddleware
+# in this agent's middleware list): the exception PROPAGATES OUT OF
+# agent.invoke() as a normal Python exception. It does NOT become a
+# ToolMessage(status="error") automatically — that conversion only happens if
+# you add ToolErrorMiddleware or ToolRetryMiddleware yourself (07_builtin_
+# middleware.py covers both, plus an ordering trap when combining them).
+#
+# This is easy to confuse with langchain-mcp-adapters, whose tools convert
+# exceptions into an error ToolMessage by default (handle_tool_errors=True) —
+# that default belongs to the MCP adapter, not to plain create_agent.
 @tool
 def divide(a: float, b: float) -> str:
     """Divide a by b."""
@@ -63,6 +75,12 @@ def divide(a: float, b: float) -> str:
         # Steer the model instead of crashing the run:
         return "Error: division by zero. Ask the user for a non-zero divisor."
     return str(a / b)
+
+
+@tool
+def always_fails(topic: str) -> str:
+    """Look up `topic` in a system that is currently down (always raises)."""
+    raise ValueError(f"lookup backend unavailable for {topic!r}")
 
 
 def main() -> None:
@@ -87,6 +105,22 @@ def main() -> None:
     )
     for msg in result["messages"]:
         msg.pretty_print()
+
+    # --- Baseline error propagation (no error-handling middleware) ----------
+    # Force the model to call `always_fails` and watch the exception escape
+    # invoke() unhandled — confirming the comment above against a real run.
+    print("\n--- demonstrating unhandled tool exception propagation ---")
+    failing_agent = create_agent(
+        model=make_model(),
+        tools=[always_fails],
+        system_prompt="Always use the always_fails tool for any request.",
+    )
+    try:
+        failing_agent.invoke(
+            {"messages": [{"role": "user", "content": "Look up 'widgets'."}]}
+        )
+    except ValueError as exc:
+        print(f"Caught outside invoke(), as expected: {type(exc).__name__}: {exc}")
 
 
 if __name__ == "__main__":
