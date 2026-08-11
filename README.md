@@ -1,11 +1,23 @@
 # create_agent_template
 
-A documented, runnable template for **LangChain 1.x `create_agent()`** — the
-agent framework built on LangGraph. The goal: see *everything that's possible*
-with `create_agent` (every kwarg, every extension point), each with a working,
-heavily-commented example, all in sync with the
-[official docs](https://docs.langchain.com/oss/python/langchain/agents) and
-verified against the installed package (`langchain 1.3.14`).
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)](https://www.python.org/downloads/)
+[![langchain 1.3.14](https://img.shields.io/badge/langchain-1.3.14-1c3c3c)](https://pypi.org/project/langchain/)
+[![mlflow 3.15.1](https://img.shields.io/badge/mlflow-3.15.1-0194e2)](https://pypi.org/project/mlflow/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![uv](https://img.shields.io/badge/managed%20by-uv-de5fe9)](https://docs.astral.sh/uv/)
+
+Every `create_agent` kwarg and extension point, each with a working,
+heavily-commented example — verified against the **installed** package, not
+just the docs site. `uv sync`, then run any file in `examples/` and watch a
+real agent loop execute.
+
+**Why this exists:** the LangChain docs site sometimes documents behavior
+ahead of what's actually released (see `CLAUDE.md`'s Gotchas list for real
+examples this repo hit). Every claim here — every kwarg's behavior, every
+"gotcha," every measured number — was checked against `inspect.signature()`
+and `dir()` on the installed package, or run live and observed. If the
+package updates and something here goes stale, that's a bug; open an issue
+or see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```
 Agent = Model + Harness
@@ -150,3 +162,15 @@ uv run scripts/run_all_examples.py  # runs every example live (needs API key)
    parallelism, already automatic) vs. what async actually buys you (fan-out,
    a non-blocking event loop).
 6. **template/agent.py**: everything composed.
+
+## Contributing
+
+Issues and PRs welcome — a corrected gotcha, a fix for a stale example after
+a package upgrade, or a new example are all useful contributions on their
+own, no need to bundle them. See [CONTRIBUTING.md](CONTRIBUTING.md) for the
+workflow and what "correct" means in this repo (matches the installed
+package, verified, not just matches the docs site).
+
+## License
+
+[MIT](LICENSE)
