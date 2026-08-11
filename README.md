@@ -163,6 +163,13 @@ uv run scripts/run_all_examples.py  # runs every example live (needs API key)
    a non-blocking event loop).
 6. **template/agent.py**: everything composed.
 
+## Roadmap
+
+11 of 12 planned items are implemented — async, evaluation, model logging,
+MCP, subagents, and context-management strategies, on top of the core
+`create_agent` kwarg coverage above. See [ROADMAP.md](ROADMAP.md) for current
+status and what's still open.
+
 ## Contributing
 
 Issues and PRs welcome — a corrected gotcha, a fix for a stale example after
